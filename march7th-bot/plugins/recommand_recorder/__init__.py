@@ -5,10 +5,11 @@ require("nonebot_plugin_parser")
 require("nonebot_plugin_localstore")
 require("nonebot_plugin_apscheduler")
 
-from . import data
-from . import matcher
-from . import schedule
-from .data import Config
+from . import data  # noqa: E402, F401
+from . import matcher  # noqa: E402, F401
+from . import schedule  # noqa: E402, F401
+from . import inject  # noqa: E402, F401
+from .data import Config  # noqa: E402
 
 __plugin_meta__ = PluginMetadata(
     name="recommand_recorder",
@@ -16,4 +17,3 @@ __plugin_meta__ = PluginMetadata(
     usage="",
     config=Config,
 )
-

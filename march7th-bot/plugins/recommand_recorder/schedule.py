@@ -46,7 +46,7 @@ def _build_unwatched_texts_by_user(csv_path: Path) -> list[UniMessage]:
         return []
 
 
-@scheduler.scheduled_job("cron", second="0")
+@scheduler.scheduled_job("cron", minute="0")
 async def send_unwatched_links():
     print("here cron")
     # Iterate supported groups

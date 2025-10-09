@@ -5,17 +5,22 @@ from pathlib import Path
 
 from nonebot.adapters import Event
 from nonebot.internal.matcher import current_bot
-from nonebot_plugin_alconna import CustomNode, UniMessage
 from nonebot_plugin_alconna.uniseg import get_message_id
-from nonebot_plugin_parser.matchers import KeyPatternMatched, Keyword, _get_enabled_patterns, on_keyword_regex
+from nonebot_plugin_parser.matchers import (
+    KeyPatternMatched,
+    Keyword,
+    _get_enabled_patterns,
+    on_keyword_regex,
+    KEYWORD_PARSER_MAP,
+    RESULT_CACHE,
+)
 
 from ..data import CONFIG, DATA_DIR, MESSAGE_LINK_INDEX, NEXT_RECORD_ID, SENT_LINK_UID, RecordSchema, RecordTable
 from .utils import get_group_id
-from ..utils import MessageUtils
 
 
 parser_matcher = on_keyword_regex(*_get_enabled_patterns(), priority=2)
-# parser_matcher.block = False
+parser_matcher.block = False
 
 
 class WatchStatus(int, Enum):
@@ -38,7 +43,7 @@ async def _fetch_group_members_excluding_blacklist(bot, group_id: str, bot_self_
 
 
 @parser_matcher.handle()
-async def _(
+async def parser_matcher_func(
     event: Event,
     keyword: str = Keyword(),
     matched: re.Match[str] = KeyPatternMatched(),
@@ -49,7 +54,21 @@ async def _(
 
     bot = current_bot.get()
     link_text = matched.group(0)
-    platform = keyword  # use keyword as platform
+    platform = keyword  # default to keyword; will be replaced if parse succeeds
+
+    # Pre-parse and write to shared RESULT_CACHE so downstream parser reads from cache
+    cache_key = link_text
+    parse_result = None
+    try:
+        parser = KEYWORD_PARSER_MAP.get(keyword)
+        if parser is not None:
+            parse_result = await parser.parse(matched)
+            RESULT_CACHE[cache_key] = parse_result
+            # Prefer platform name from result
+            if getattr(parse_result, "platform", None) and getattr(parse_result.platform, "name", None):
+                platform = parse_result.platform.name
+    except Exception:
+        parse_result = None
 
     # todo: Deduplicate by SENT_LINKS
     # sent_set = SENT_LINK_UID.setdefault(group_id, set())
@@ -57,9 +76,19 @@ async def _(
     #     return
 
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-    # author and publish_datetime are unknown for now
+    # Fill author and publish_datetime from ParseResult when available
     author_text = ""
     publish_dt = ""
+    if parse_result is not None:
+        try:
+            author_text = parse_result.author.name if parse_result.author else ""
+        except Exception:
+            author_text = ""
+        try:
+            if parse_result.timestamp is not None:
+                publish_dt = datetime.fromtimestamp(parse_result.timestamp).strftime("%Y-%m-%d %H:%M:%S")
+        except Exception:
+            publish_dt = ""
 
     csv_dir: Path = Path(DATA_DIR)
     csv_dir.mkdir(parents=True, exist_ok=True)
@@ -106,4 +135,4 @@ async def _(
     # sent_set.add(link_text)
 
     # Send confirmation message
-    await MessageUtils.build_forward_message(bot.self_id, ["🎉", link_text]).send()
+    # await MessageUtils.build_forward_message(bot.self_id, ["🎉", link_text]).send()
