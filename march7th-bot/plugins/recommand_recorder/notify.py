@@ -1,7 +1,9 @@
 from pathlib import Path
 
-from nonebot import get_bots, logger
-from nonebot_plugin_alconna import Target, UniMessage, Segment, Text, At
+from nonebot import get_bots, logger, on_message
+from nonebot.adapters.onebot.v11 import MessageEvent
+from nonebot.rule import fullmatch
+from nonebot_plugin_alconna import At, Segment, Target, Text, UniMessage
 from nonebot_plugin_apscheduler import scheduler
 
 from .data import CONFIG, DATA_DIR, RecordSchema, RecordTable
@@ -21,11 +23,12 @@ def _build_unwatched_texts_by_user(csv_path: Path) -> list[UniMessage]:
                 platform = rec.get(RecordSchema.Header.PLATFORM, "")
                 link = rec.get(RecordSchema.Header.LINK, "")
                 rid = rec.get(RecordSchema.Header.ID, "")
+                title = rec.get(RecordSchema.Header.TITLE, "")
                 author = rec.get(RecordSchema.Header.AUTHOR, "")
                 pub_dt = rec.get(RecordSchema.Header.PUBLISH_DATETIME, "")
                 sent_dt = rec.get(RecordSchema.Header.DATETIME, "")
                 parts.append(f"{i + 1}. ")
-                parts.append(f"[{platform}] {link}")
+                parts.append(f"{title} [{platform}] {link}")
                 meta = []
                 if rid:
                     meta.append(f"id={rid}")
@@ -46,9 +49,17 @@ def _build_unwatched_texts_by_user(csv_path: Path) -> list[UniMessage]:
         return []
 
 
-@scheduler.scheduled_job("cron", minute="0")
+@scheduler.scheduled_job("cron", hour="22")
+async def cron_send_unwatched_links():
+    await send_unwatched_links()
+
+
+@on_message(rule=fullmatch("什么还没看")).handle()
+async def send_unwatched_links_func(event: MessageEvent):
+    await send_unwatched_links()
+
+
 async def send_unwatched_links():
-    print("here cron")
     # Iterate supported groups
     for group_id in CONFIG.rr_support_groups:
         csv_path = Path(DATA_DIR) / f"{group_id}.csv"

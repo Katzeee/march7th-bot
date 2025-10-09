@@ -8,6 +8,7 @@ class RecordSchema:
         ID = "id"
         MESSAGE_IDS = "message_ids"
         LINK = "link"
+        TITLE = "title"
         AUTHOR = "author"
         PUBLISH_DATETIME = "publish_datetime"
         DATETIME = "datetime"
@@ -17,6 +18,7 @@ class RecordSchema:
         Header.ID,
         Header.MESSAGE_IDS,
         Header.LINK,
+        Header.TITLE,
         Header.AUTHOR,
         Header.PUBLISH_DATETIME,
         Header.DATETIME,

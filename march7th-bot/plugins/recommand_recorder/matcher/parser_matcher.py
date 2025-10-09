@@ -53,11 +53,11 @@ async def parser_matcher_func(
         return
 
     bot = current_bot.get()
-    link_text = matched.group(0)
+    link = matched.group(0)
     platform = keyword  # default to keyword; will be replaced if parse succeeds
 
     # Pre-parse and write to shared RESULT_CACHE so downstream parser reads from cache
-    cache_key = link_text
+    cache_key = link
     parse_result = None
     try:
         parser = KEYWORD_PARSER_MAP.get(keyword)
@@ -70,25 +70,32 @@ async def parser_matcher_func(
     except Exception:
         parse_result = None
 
-    # todo: Deduplicate by SENT_LINKS
-    # sent_set = SENT_LINK_UID.setdefault(group_id, set())
-    # if link_text in sent_set:
-    #     return
-
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     # Fill author and publish_datetime from ParseResult when available
-    author_text = ""
+    author = ""
     publish_dt = ""
+    title = ""
     if parse_result is not None:
         try:
-            author_text = parse_result.author.name if parse_result.author else ""
+            author = parse_result.author.name if parse_result.author else ""
         except Exception:
-            author_text = ""
+            author = ""
         try:
             if parse_result.timestamp is not None:
                 publish_dt = datetime.fromtimestamp(parse_result.timestamp).strftime("%Y-%m-%d %H:%M:%S")
         except Exception:
             publish_dt = ""
+        try:
+            title = parse_result.title if parse_result.title else ""
+        except Exception:
+            title = ""
+
+    # Deduplicate by SENT_LINKS
+    sent_link_uid = SENT_LINK_UID.setdefault(group_id, set())
+    link_uid = f"{author}|{publish_dt}"
+    if link_uid in sent_link_uid:
+        # todo: notify duplicate
+        return
 
     csv_dir: Path = Path(DATA_DIR)
     csv_dir.mkdir(parents=True, exist_ok=True)
@@ -114,8 +121,9 @@ async def parser_matcher_func(
     record_values = {
         RecordSchema.Header.ID: record_id,
         RecordSchema.Header.MESSAGE_IDS: repr([msg_id]),
-        RecordSchema.Header.LINK: link_text,
-        RecordSchema.Header.AUTHOR: author_text,
+        RecordSchema.Header.LINK: link,
+        RecordSchema.Header.TITLE: title,
+        RecordSchema.Header.AUTHOR: author,
         RecordSchema.Header.PUBLISH_DATETIME: publish_dt,
         RecordSchema.Header.DATETIME: now_str,
         RecordSchema.Header.PLATFORM: platform,
@@ -131,8 +139,8 @@ async def parser_matcher_func(
         msg_map[msg_id] = record_id
     NEXT_RECORD_ID[group_id] = next_id + 1
 
-    # todo: Update SENT_LINKS after successful append
-    # sent_set.add(link_text)
+    # Update SENT_LINKS after successful append
+    sent_link_uid.add(link_uid)
 
     # Send confirmation message
     # await MessageUtils.build_forward_message(bot.self_id, ["🎉", link_text]).send()

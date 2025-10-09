@@ -7,7 +7,7 @@ require("nonebot_plugin_apscheduler")
 
 from . import data  # noqa: E402, F401
 from . import matcher  # noqa: E402, F401
-from . import schedule  # noqa: E402, F401
+from . import notify  # noqa: E402, F401
 from . import inject  # noqa: E402, F401
 from .data import Config  # noqa: E402
 
