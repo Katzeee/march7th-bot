@@ -1,50 +1,49 @@
 from pathlib import Path
 
 from nonebot import get_bots, logger
-from nonebot_plugin_alconna import Target, UniMessage
+from nonebot_plugin_alconna import Target, UniMessage, Segment, Text, At
 from nonebot_plugin_apscheduler import scheduler
 
 from .data import CONFIG, DATA_DIR, RecordSchema, RecordTable
+from .utils import MessageUtils
 
 
-def _get_unwatched_rows(csv_path: Path) -> list[list[str]]:
+def _build_unwatched_texts_by_user(csv_path: Path) -> list[UniMessage]:
     try:
         table = RecordTable(csv_path)
-        df = table.get_unwatched_df()
-        if df.empty:
-            return []
-        header = list(df.columns)
-        rows = [header] + df.astype(str).values.tolist()
-        return rows[1:]
+        per_user_records = table.get_unwatched_by_user_records()
+        formatted: list[UniMessage] = []
+        for uid, records in per_user_records.items():
+            texts: list[Segment] = []
+            texts.extend([Text("以下是用户 "), At("user", uid), Text(f" 尚未观看的链接，共 {len(records)} 条：\n")])
+            for i, rec in enumerate(records):
+                parts = []
+                platform = rec.get(RecordSchema.Header.PLATFORM, "")
+                link = rec.get(RecordSchema.Header.LINK, "")
+                rid = rec.get(RecordSchema.Header.ID, "")
+                author = rec.get(RecordSchema.Header.AUTHOR, "")
+                pub_dt = rec.get(RecordSchema.Header.PUBLISH_DATETIME, "")
+                sent_dt = rec.get(RecordSchema.Header.DATETIME, "")
+                parts.append(f"{i + 1}. ")
+                parts.append(f"[{platform}] {link}")
+                meta = []
+                if rid:
+                    meta.append(f"id={rid}")
+                if author:
+                    meta.append(f"author={author}")
+                if pub_dt:
+                    meta.append(f"published={pub_dt}")
+                if sent_dt:
+                    meta.append(f"sent={sent_dt}")
+                if meta:
+                    parts.append(" (" + ", ".join(meta) + ")")
+                texts.extend([Text("".join(parts)), Text("\n")])
+            if texts:
+                formatted.append(UniMessage(texts))
+        return formatted
     except Exception as e:
         logger.warning(f"Failed reading {csv_path}: {e}")
         return []
-
-
-def _build_forward_nodes(bot_id: str, link_rows: list[list[str]]) -> list[str]:
-    try:
-        if not link_rows:
-            return []
-        header = RecordSchema.FIXED_COLUMNS
-        max_len = max(len(r) for r in link_rows)
-        if max_len > len(header):
-            header = header + [f"member_{i}" for i in range(max_len - len(header))]
-        import pandas as pd
-
-        df = pd.DataFrame(link_rows, columns=header).fillna("")
-        table = RecordTable(Path("/dev/null"))
-        return table.build_forward_texts(df)
-    except Exception:
-        texts = []
-        for row in link_rows:
-            try:
-                link = row[RecordSchema.index_of(RecordSchema.FIXED_COLUMNS, RecordSchema.Header.LINK) or 2]
-                platform_idx = RecordSchema.index_of(RecordSchema.FIXED_COLUMNS, RecordSchema.Header.PLATFORM)
-                platform = row[platform_idx] if platform_idx is not None and len(row) > platform_idx else ""
-                texts.append(f"[{platform}] {link}")
-            except Exception:
-                continue
-        return texts
 
 
 @scheduler.scheduled_job("cron", second="0")
@@ -56,20 +55,15 @@ async def send_unwatched_links():
         if not csv_path.exists():
             logger.info(f"{csv_path} not exsits")
             continue
-        rows = _get_unwatched_rows(csv_path)
-        if not rows:
+        per_user_texts = _build_unwatched_texts_by_user(csv_path)
+        if not per_user_texts:
             logger.info(f"{csv_path} all watched")
             continue
-        texts = _build_forward_nodes("", rows)
-        if not texts:
-            logger.info(f"{csv_path} no texts built")
-            continue
-        # Send via any available bot that can send to the group
+        # Build messages per user
         for self_id, bot in get_bots().items():
             try:
-                await UniMessage.text("123").send(Target(group_id=group_id, self_id=self_id, private=False))
-                # for t in texts:
-                #     await bot.call_api("send_group_msg", group_id=int(group_id), message=t)
-                # break
-            except Exception:
+                target = Target(id=group_id, self_id=self_id, private=False)
+                await MessageUtils.build_forward_message(self_id, per_user_texts).send(target)
+            except Exception as e:
+                logger.info(f"Bot {self_id} cannot send to group {group_id}, try next, error: {e}")
                 continue

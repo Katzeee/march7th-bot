@@ -38,11 +38,6 @@ class RecordSchema:
 
 
 class RecordTable:
-    """Encapsulates CSV storage backed by pandas DataFrame.
-
-    Guarantees header layout and provides convenience operations.
-    """
-
     def __init__(self, csv_path: Path) -> None:
         self.csv_path = csv_path
 
@@ -59,10 +54,6 @@ class RecordTable:
         df.to_csv(self.csv_path, index=False, encoding="utf-8")
 
     def ensure_header_and_members(self, members: List[str]) -> None:
-        """Ensure file exists with correct fixed header, and ensure all member columns exist.
-
-        Adds new member columns if missing. Does not remove old member columns.
-        """
         df = self._read_dataframe()
         if df.empty:
             header = RecordSchema.build_header(members)
@@ -110,23 +101,19 @@ class RecordTable:
         self._write_dataframe(df)
         return True
 
-    def get_unwatched_df(self) -> pd.DataFrame:
+    def get_unwatched_by_user_records(self) -> Dict[str, List[Dict[str, str]]]:
+        """Return mapping: user_id -> list of row dicts keyed by column name."""
         df = self._read_dataframe()
+        result: Dict[str, List[Dict[str, str]]] = {}
         if df.empty:
-            return df
+            return result
         member_cols = [c for c in df.columns if c not in RecordSchema.FIXED_COLUMNS]
         if not member_cols:
-            return df
-        mask_unwatched = df[member_cols].apply(lambda r: any(str(x).strip() == "" for x in r), axis=1)
-        return df.loc[mask_unwatched]
-
-    def build_forward_texts(self, df: Optional[pd.DataFrame] = None) -> List[str]:
-        if df is None:
-            df = self._read_dataframe()
-        if df.empty:
-            return []
-        link_col = RecordSchema.Header.LINK
-        platform_col = RecordSchema.Header.PLATFORM
-        links = df.get(link_col, pd.Series(dtype=str)).astype(str)
-        platforms = df.get(platform_col, pd.Series([""] * len(df))).astype(str)
-        return [f"[{p}] {l}" for p, l in zip(platforms, links)]
+            return result
+        for uid in member_cols:
+            mask = df[uid].astype(str).str.strip() == ""
+            if mask.any():
+                records = df.loc[mask].astype(str).to_dict(orient="records")
+                # ensure dict values are str
+                result[uid] = [{str(k): str(v) for k, v in rec.items()} for rec in records]
+        return result
