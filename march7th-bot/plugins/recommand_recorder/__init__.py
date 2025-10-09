@@ -1,8 +1,14 @@
-from nonebot import get_plugin_config, require
+from nonebot import require
 from nonebot.plugin import PluginMetadata
 
+require("nonebot_plugin_parser")
+require("nonebot_plugin_localstore")
+require("nonebot_plugin_apscheduler")
 
-from .config import Config
+from . import data
+from . import matcher
+from . import schedule
+from .data import Config
 
 __plugin_meta__ = PluginMetadata(
     name="recommand_recorder",
@@ -11,10 +17,3 @@ __plugin_meta__ = PluginMetadata(
     config=Config,
 )
 
-config = get_plugin_config(Config)
-
-require("nonebot_plugin_parser")
-
-
-from . import matcher
-from .import schedule
