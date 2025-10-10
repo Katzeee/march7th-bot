@@ -53,11 +53,10 @@ async def parser_matcher_func(
         return
 
     bot = current_bot.get()
-    link = matched.group(0)
     platform = keyword  # default to keyword; will be replaced if parse succeeds
 
     # Pre-parse and write to shared RESULT_CACHE so downstream parser reads from cache
-    cache_key = link
+    cache_key = matched.group(0)
     parse_result = None
     try:
         parser = KEYWORD_PARSER_MAP.get(keyword)
@@ -75,6 +74,7 @@ async def parser_matcher_func(
     author = ""
     publish_dt = ""
     title = ""
+    link = ""
     if parse_result is not None:
         try:
             author = parse_result.author.name if parse_result.author else ""
@@ -89,6 +89,10 @@ async def parser_matcher_func(
             title = parse_result.title if parse_result.title else ""
         except Exception:
             title = ""
+        try:
+            link = parse_result.url if parse_result.url else matched.group(0)
+        except Exception:
+            link = matched.group(0)
 
     # Deduplicate by SENT_LINKS
     sent_link_uid = SENT_LINK_UID.setdefault(group_id, set())

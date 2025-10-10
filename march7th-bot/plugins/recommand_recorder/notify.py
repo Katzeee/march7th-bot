@@ -1,7 +1,7 @@
 from pathlib import Path
 
 from nonebot import get_bots, logger, on_message
-from nonebot.adapters.onebot.v11 import MessageEvent
+from nonebot.adapters.onebot.v11 import GroupMessageEvent
 from nonebot.rule import fullmatch
 from nonebot_plugin_alconna import At, Segment, Target, Text, UniMessage
 from nonebot_plugin_apscheduler import scheduler
@@ -55,14 +55,16 @@ async def cron_send_unwatched_links():
 
 
 @on_message(rule=fullmatch("什么还没看")).handle()
-async def send_unwatched_links_func(event: MessageEvent):
-    await send_unwatched_links()
+async def send_unwatched_links_func(event: GroupMessageEvent):
+    await send_unwatched_links(event.group_id)
 
 
-async def send_unwatched_links():
+async def send_unwatched_links(group_id: int | None = None):
     # Iterate supported groups
-    for group_id in CONFIG.rr_support_groups:
-        csv_path = Path(DATA_DIR) / f"{group_id}.csv"
+    for gid in CONFIG.rr_support_groups:
+        if group_id and gid != group_id:
+            continue
+        csv_path = Path(DATA_DIR) / f"{gid}.csv"
         if not csv_path.exists():
             logger.info(f"{csv_path} not exsits")
             continue
@@ -73,8 +75,9 @@ async def send_unwatched_links():
         # Build messages per user
         for self_id, bot in get_bots().items():
             try:
-                target = Target(id=group_id, self_id=self_id, private=False)
+                # todo: check bot in group
+                target = Target(id=gid, self_id=self_id, private=False)
                 await MessageUtils.build_forward_message(self_id, per_user_texts).send(target)
             except Exception as e:
-                logger.info(f"Bot {self_id} cannot send to group {group_id}, try next, error: {e}")
+                logger.info(f"Bot {self_id} cannot send to group {gid}, try next, error: {e}")
                 continue
